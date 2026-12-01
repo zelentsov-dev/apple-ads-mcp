@@ -72,7 +72,7 @@ The release supports the four App Store placements exposed by Apple:
 
 Placement availability still depends on the selected account, app, storefront, creative, and Apple's eligibility response. An unavailable placement is reported as `not_eligible`; the server does not attempt to bypass Apple validation.
 
-Keywords and negative keywords are Search Results resources. The Platform API rejects explicit `Ad` resources for Search Results campaigns, so that placement is operated through its campaign, ad group, keywords, and product-page configuration; explicit ads remain eligibility-gated for the other placements. A Default Product Page creative is unique per app and ad account, so operators should query and reuse it instead of attempting to create a duplicate.
+Keywords and negative keywords are Search Results resources. For Search Results campaigns, explicit `Ad` resources are supported for `CUSTOM_PRODUCT_PAGE` creatives only (omit explicit ads to serve the Default Product Page, as explicit `DEFAULT_PRODUCT_PAGE` ads are rejected for Search Results); explicit ads for both creative types remain eligibility-gated for the other placements. A Default Product Page creative is unique per app and ad account, so operators should query and reuse it instead of attempting to create a duplicate.
 
 ## What it can do
 

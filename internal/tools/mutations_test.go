@@ -80,12 +80,27 @@ func TestTypedPayloadRejectsAppleInvalidNameSeparator(t *testing.T) {
 }
 
 func TestExplicitAdsPlacementMatrix(t *testing.T) {
-	if explicitAdsSupported("APPSTORE_SEARCH_RESULTS") {
-		t.Fatal("Apple rejects explicit ad resources for Search Results campaigns")
+	cases := []struct {
+		placement    string
+		creativeType string
+		want         bool
+	}{
+		{placement: "APPSTORE_SEARCH_RESULTS", creativeType: "CUSTOM_PRODUCT_PAGE", want: true},
+		{placement: "APPSTORE_SEARCH_RESULTS", creativeType: "DEFAULT_PRODUCT_PAGE", want: false},
+		{placement: "APPSTORE_SEARCH_RESULTS", creativeType: "", want: false},
 	}
 	for _, placement := range []string{"APPSTORE_SEARCH_TAB", "APPSTORE_TODAY_TAB", "APPSTORE_PRODUCT_PAGES"} {
-		if !explicitAdsSupported(placement) {
-			t.Fatalf("%s must remain eligible for Apple validation", placement)
+		for _, creativeType := range []string{"DEFAULT_PRODUCT_PAGE", "CUSTOM_PRODUCT_PAGE"} {
+			cases = append(cases, struct {
+				placement    string
+				creativeType string
+				want         bool
+			}{placement: placement, creativeType: creativeType, want: true})
+		}
+	}
+	for _, tc := range cases {
+		if got := explicitAdsSupported(tc.placement, tc.creativeType); got != tc.want {
+			t.Fatalf("explicitAdsSupported(%q, %q) = %v, want %v", tc.placement, tc.creativeType, got, tc.want)
 		}
 	}
 }
@@ -261,5 +276,39 @@ func TestSharedBudgetAccountAndAssignmentSafety(t *testing.T) {
 	}
 	if _, err := nextSharedBudgetAssignments(campaign, "30", false); err == nil {
 		t.Fatal("expected missing assignment rejection")
+	}
+}
+
+func TestSearchResultsExplicitAdScope(t *testing.T) {
+	account := AccountInput{Profile: "wheele", AdAccountID: "8761720"}
+	service := &Service{
+		manager: &v036Manager{
+			responses: map[string][]appleads.Result{
+				"ads/901":       {{Data: map[string]any{"id": "901", "adGroupId": "200", "creativeId": "301", "status": "ENABLED"}, Status: 200}},
+				"adgroups/200":  {{Data: map[string]any{"id": "200", "campaignId": "100"}, Status: 200}},
+				"campaigns/100": {{Data: searchResultsCampaign("100"), Status: 200}},
+				"creatives/301": {{Data: map[string]any{"id": "301", "creativeType": "CUSTOM_PRODUCT_PAGE", "systemStatus": "VALID"}, Status: 200}},
+				"creatives/302": {{Data: map[string]any{"id": "302", "creativeType": "DEFAULT_PRODUCT_PAGE", "systemStatus": "VALID"}, Status: 200}},
+			},
+		},
+	}
+
+	if err := service.ensureAppStoreMutation(t.Context(), account, "ads", "", map[string]any{
+		"adGroupId": "200", "creativeId": "301", "name": "CPP Ad", "status": "ENABLED",
+	}, true); err != nil {
+		t.Fatalf("expected Search Results CUSTOM_PRODUCT_PAGE ad create to pass, got %v", err)
+	}
+
+	err := service.ensureAppStoreMutation(t.Context(), account, "ads", "", map[string]any{
+		"adGroupId": "200", "creativeId": "302", "name": "DPP Ad", "status": "ENABLED",
+	}, true)
+	if err == nil || !strings.Contains(err.Error(), "DEFAULT_PRODUCT_PAGE") || !strings.Contains(err.Error(), "APPSTORE_SEARCH_RESULTS") {
+		t.Fatalf("expected Search Results DEFAULT_PRODUCT_PAGE ad rejection, got %v", err)
+	}
+
+	if err := service.ensureAppStoreMutation(t.Context(), account, "ads", "901", map[string]any{
+		"status": "PAUSED",
+	}, false); err != nil {
+		t.Fatalf("expected Search Results explicit ad status update without creativeId change to pass, got %v", err)
 	}
 }

@@ -2,8 +2,10 @@ package mcpserver
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
+	"reflect"
 	"testing"
 	"time"
 
@@ -29,6 +31,20 @@ func TestRealStdioTransport(t *testing.T) {
 	}
 	if result.IsError || result.StructuredContent == nil {
 		t.Fatalf("stdio result=%+v", result)
+	}
+	if len(result.Content) != 2 {
+		t.Fatalf("expected 2 content items over stdio, got %d", len(result.Content))
+	}
+	fallback, ok := result.Content[1].(*mcp.TextContent)
+	if !ok {
+		t.Fatalf("expected *mcp.TextContent in content[1], got %T", result.Content[1])
+	}
+	var decoded any
+	if err := json.Unmarshal([]byte(fallback.Text), &decoded); err != nil {
+		t.Fatalf("decode content[1] JSON: %v", err)
+	}
+	if !reflect.DeepEqual(decoded, result.StructuredContent) {
+		t.Fatalf("stdio fallback JSON %+v != structuredContent %+v", decoded, result.StructuredContent)
 	}
 }
 

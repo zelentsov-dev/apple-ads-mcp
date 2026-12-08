@@ -38,6 +38,7 @@ func NewWithOptions(manager *appleads.Manager, options Options, logWriter io.Wri
 		Logger:       logger,
 		PageSize:     100,
 	})
+	server.AddReceivingMiddleware(structuredContentTextMiddleware())
 	service := toolset.NewServiceWithOptions(manager, options.AllowWrites, options.AllowDeletes, Version, options.PolicyPath, options.BillingPath, options.HistoryRoot)
 	service.RegisterReadTools(server)
 	service.RegisterMutationTools(server, operations.NewStore())

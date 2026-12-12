@@ -648,16 +648,17 @@ func (s *Service) ensureAppStoreMutation(ctx context.Context, account AccountInp
 			return fmt.Errorf("keywords require APPSTORE_SEARCH_RESULTS; campaign placement is %s", placement)
 		}
 		if resource == "ads" {
-			if !explicitAdsSupported(placement) {
-				return fmt.Errorf("explicit ads are not supported for campaign placement %s", placement)
-			}
 			creativeID := stringField(payload, "creativeId")
 			if create && creativeID == "" {
 				return errors.New("ad create requires creativeId")
 			}
 			if creativeID != "" {
-				if err := s.ensureAppStoreCreative(ctx, account, creativeID, placement); err != nil {
+				creativeType, err := s.ensureAppStoreCreative(ctx, account, creativeID, placement)
+				if err != nil {
 					return err
+				}
+				if !explicitAdsSupported(placement, creativeType) {
+					return fmt.Errorf("explicit %s ads are not supported for campaign placement %s; omit explicit ads to use the default product page or use a CUSTOM_PRODUCT_PAGE creative", creativeType, placement)
 				}
 			}
 		}
@@ -740,8 +741,11 @@ func (s *Service) ensureAppStoreMutation(ctx context.Context, account AccountInp
 	return nil
 }
 
-func explicitAdsSupported(placement string) bool {
-	return placement != "APPSTORE_SEARCH_RESULTS"
+func explicitAdsSupported(placement, creativeType string) bool {
+	if placement == "APPSTORE_SEARCH_RESULTS" {
+		return creativeType == "CUSTOM_PRODUCT_PAGE"
+	}
+	return true
 }
 
 func (s *Service) ensureAppStoreCampaign(ctx context.Context, account AccountInput, campaignID string) error {
@@ -898,26 +902,26 @@ func findStringSliceField(value any, field string) []string {
 	return nil
 }
 
-func (s *Service) ensureAppStoreCreative(ctx context.Context, account AccountInput, creativeID, placement string) error {
+func (s *Service) ensureAppStoreCreative(ctx context.Context, account AccountInput, creativeID, placement string) (string, error) {
 	current, err := s.readResource(ctx, account, "creatives", creativeID)
 	if err != nil {
-		return err
+		return "", err
 	}
 	creativeType := findStringField(current, "creativeType")
 	if creativeType != "DEFAULT_PRODUCT_PAGE" && creativeType != "CUSTOM_PRODUCT_PAGE" {
-		return fmt.Errorf("creative %s has type %q; only App Store creatives are supported", creativeID, creativeType)
+		return "", fmt.Errorf("creative %s has type %q; only App Store creatives are supported", creativeID, creativeType)
 	}
 	if status := findStringField(current, "systemStatus"); status != "VALID" {
-		return fmt.Errorf("creative %s has systemStatus %q; ads require a VALID creative", creativeID, status)
+		return "", fmt.Errorf("creative %s has systemStatus %q; ads require a VALID creative", creativeID, status)
 	}
 	eligibility := findMapField(current, "eligibility")
 	if blocked := eligibility["blockedGroups"]; blocked != nil && containsStringValue(blocked, placement) {
-		return fmt.Errorf("creative %s is blocked for placement %s", creativeID, placement)
+		return "", fmt.Errorf("creative %s is blocked for placement %s", creativeID, placement)
 	}
 	if allowed := eligibility["allowedGroups"]; hasPlacementValue(allowed) && !containsStringValue(allowed, placement) {
-		return fmt.Errorf("creative %s is not eligible for placement %s", creativeID, placement)
+		return "", fmt.Errorf("creative %s is not eligible for placement %s", creativeID, placement)
 	}
-	return nil
+	return creativeType, nil
 }
 
 func hasPlacementValue(value any) bool {
